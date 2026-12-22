@@ -292,6 +292,7 @@ public class LauncherActivity extends Activity {
             getString(R.string.opt_touch_opacity),
             getString(R.string.opt_check_startup),
             getString(R.string.opt_check_now),
+            getString(R.string.opt_vulkan_driver),
             getString(R.string.opt_reset),
         };
         dialog = new AlertDialog.Builder(this, R.style.DarkwatchDialog)
@@ -307,7 +308,8 @@ public class LauncherActivity extends Activity {
                         case 6: chooseTouchOpacity(); break;
                         case 7: chooseCheckStartup(); break;
                         case 8: checkForUpdates(); break;
-                        case 9: resetDefaults(); break;
+                        case 9: chooseVulkanDriver(); break;
+                        case 10: resetDefaults(); break;
                         default: break;
                     }
                 })
@@ -575,6 +577,28 @@ public class LauncherActivity extends Activity {
                     TouchLayout.setOpacity(this, values[which]);
                     d.dismiss();
                     Toast.makeText(this, R.string.opt_applied, Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton(R.string.launcher_cancel, null)
+                .show();
+    }
+
+    private void chooseVulkanDriver() {
+        String current = LauncherSettings.vulkanDriver(this);
+        String[] values = {"original", "adreno", "mali"};
+        String[] labels = {
+                getString(R.string.opt_vulkan_driver_original),
+                getString(R.string.opt_vulkan_driver_adreno),
+                getString(R.string.opt_vulkan_driver_mali)
+        };
+        int checked = 0;
+        for (int i = 0; i < values.length; i++) if (values[i].equals(current)) checked = i;
+        dialog = new AlertDialog.Builder(this, R.style.DarkwatchDialog)
+                .setTitle(R.string.opt_vulkan_driver)
+                .setMessage(R.string.opt_vulkan_driver_notice)
+                .setSingleChoiceItems(labels, checked, (d, which) -> {
+                    LauncherSettings.setVulkanDriver(this, values[which]);
+                    d.dismiss();
+                    Toast.makeText(this, R.string.opt_vulkan_driver_saved, Toast.LENGTH_LONG).show();
                 })
                 .setNegativeButton(R.string.launcher_cancel, null)
                 .show();
