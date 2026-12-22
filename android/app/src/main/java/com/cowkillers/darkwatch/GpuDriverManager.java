@@ -89,6 +89,12 @@ final class GpuDriverManager {
                                 out.write(buffer, 0, n);
                             }
                         }
+                        // Android's linker must be able to map the imported driver
+                        // and its companion libraries as executable shared objects.
+                        if (output.getName().endsWith(".so")) {
+                            if (!output.setReadable(true, true) || !output.setExecutable(true, true))
+                                throw new Exception("Não foi possível aplicar permissões à biblioteca " + output.getName() + ".");
+                        }
                     }
                     zip.closeEntry();
                 }
