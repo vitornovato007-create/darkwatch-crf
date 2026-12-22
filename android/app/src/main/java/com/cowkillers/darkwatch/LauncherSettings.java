@@ -48,6 +48,12 @@ final class LauncherSettings {
         return boolValue(context, "skip_intros", SKIP_INTROS_DEFAULT);
     }
 
+    static String vulkanDriver(Context context) {
+        String value = topLevel(context, "vulkan_driver");
+        if ("adreno".equals(value) || "mali".equals(value)) return value;
+        return "original";
+    }
+
     static void setRenderPercent(Context context, int percent) {
         setValue(context, "render_percent", Integer.toString(percent));
     }
@@ -62,6 +68,11 @@ final class LauncherSettings {
 
     static void setSkipIntros(Context context, boolean skip) {
         setValue(context, "skip_intros", Boolean.toString(skip));
+    }
+
+    static void setVulkanDriver(Context context, String driver) {
+        if (!"adreno".equals(driver) && !"mali".equals(driver)) driver = "original";
+        setValue(context, "vulkan_driver", driver);
     }
 
     // back to the native side's first-run values (darkwatch.toml rewritten with
