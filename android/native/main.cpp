@@ -385,12 +385,15 @@ int main(int, char**) {
     app::Load();
     // Resolve the requested Vulkan backend before SDL creates the Vulkan window.
     // Custom Adreno/Mali loading remains safely disabled until the dispatch layer is integrated.
-    vulkan_driver::Initialize(app::ExeDir() / "darkwatch.toml");
+    if (!vulkan_driver::Initialize(app::ExeDir() / "darkwatch.toml")) {
+        LOGE("vulkan: could not initialize the Vulkan loader");
+        return 1;
+    }
     if (app::kGame.init) app::kGame.init();
     app::LogSystem();
 
     std::string title = Utf8(app::kGame.title);
-    g_window = SDL_CreateWindow(title.c_str(), 0, 0, SDL_WINDOW_FULLSCREEN | SDL_WINDOW_VULKAN | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+    g_window = SDL_CreateWindow(title.c_str(), 0, 0, SDL_WINDOW_FULLSCREEN | SDL_WINDOW_HIGH_PIXEL_DENSITY);
     if (!g_window) {
         LOGE("app: no window: %s", SDL_GetError());
         return 1;
