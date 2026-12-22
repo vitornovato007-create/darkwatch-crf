@@ -125,11 +125,12 @@ bool InitializeAdrenoLoader() {
     }
 
     const std::string driver_path = driver_dir.string() + "/";
+    const std::string hook_path = hook_dir.string() + "/";
     void* library = adrenotools_open_libvulkan(
         RTLD_NOW | RTLD_LOCAL,
         ADRENOTOOLS_DRIVER_CUSTOM,
         nullptr,
-        hook_dir.c_str(),
+        hook_path.c_str(),
         driver_path.c_str(),
         library_name.c_str(),
         nullptr,
@@ -151,6 +152,12 @@ bool InitializeAdrenoLoader() {
     // Keep the handle alive for the whole process. Volk's function pointers now
     // resolve through this driver instead of Android's system libvulkan.
     volkInitializeCustom(get_proc);
+    if (!vkCreateInstance || !vkEnumerateInstanceExtensionProperties || !vkEnumerateInstanceVersion) {
+        Log(ANDROID_LOG_ERROR,
+            "AdrenoTools returned an incomplete Vulkan entry-point table. Using system driver.");
+        dlclose(library);
+        return InitializeSystemLoader();
+    }
     __android_log_print(ANDROID_LOG_INFO, "DARKWATCH-VK",
                         "AdrenoTools custom driver active: %s", library_name.c_str());
     return true;
