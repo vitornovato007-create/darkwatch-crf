@@ -33,6 +33,7 @@ android {
         }
         externalNativeBuild {
             cmake {
+                targets "main", "main_hook", "file_redirect_hook", "gsl_alloc_hook", "hook_impl"
                 arguments "-DANDROID_STL=c++_shared"
                 // -PxbeGenerated=<dir> -PxbeImage=<file>: recompiled code from somewhere else than generated/game
                 if (project.hasProperty("xbeGenerated")) arguments "-DXBE_GENERATED=${project.xbeGenerated}"
@@ -74,6 +75,13 @@ android {
         cmake {
             path "../CMakeLists.txt"
             version "3.31.6"
+        }
+    }
+
+    packaging {
+        jniLibs {
+            // AdrenoTools resolves its hook libraries by absolute nativeLibraryDir paths.
+            useLegacyPackaging = true
         }
     }
 
