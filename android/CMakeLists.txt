@@ -121,7 +121,13 @@ set(VOLK_STATIC_DEFINES VK_USE_PLATFORM_ANDROID_KHR CACHE STRING "" FORCE)
 set(VOLK_PULL_IN_VULKAN OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(volk GIT_REPOSITORY https://github.com/zeux/volk.git
                      GIT_TAG vulkan-sdk-1.3.290.0 GIT_SHALLOW TRUE)
-FetchContent_MakeAvailable(glslang tomlplusplus imgui volk)
+FetchContent_Declare(adrenotools
+    GIT_REPOSITORY https://github.com/bylaws/libadrenotools.git
+    GIT_TAG 8fae8ce254dfc1344527e05301e43f37dea2df80
+    GIT_SHALLOW TRUE
+    GIT_SUBMODULES lib/linkernsbypass
+    GIT_SUBMODULES_RECURSE TRUE)
+FetchContent_MakeAvailable(glslang tomlplusplus imgui volk adrenotools)
 
 # the SDK's runtime but its Windows parts, and those the game replaces (src/sound, src/d3d)
 file(GLOB RUNTIME_SOURCES ${SDK}/runtime/*/*.cpp)
@@ -153,6 +159,6 @@ set_source_files_properties(${GAME}/game/ragdolls.cpp ${GAME}/game/third_person_
     PROPERTIES COMPILE_DEFINITIONS DARKWATCH_PRIVATE_CLIPS)
 set_source_files_properties(${NATIVE}/vk_shader.cpp PROPERTIES COMPILE_DEFINITIONS ENABLE_HLSL)
 target_link_libraries(main PRIVATE SDL3::SDL3 tomlplusplus::tomlplusplus glslang glslang-default-resource-limits
-                      volk android log)
+                      volk adrenotools android log)
 # 16 KB pages, as Android 15 devices may have
 target_link_options(main PRIVATE -Wl,-z,max-page-size=16384)
