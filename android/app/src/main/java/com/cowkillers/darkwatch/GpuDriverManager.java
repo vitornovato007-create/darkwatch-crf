@@ -62,9 +62,10 @@ final class GpuDriverManager {
 
             long total = 0;
             int count = 0;
-            try (InputStream raw = context.getContentResolver().openInputStream(uri);
+            InputStream opened = context.getContentResolver().openInputStream(uri);
+            if (opened == null) throw new Exception("O arquivo selecionado não pôde ser aberto.");
+            try (InputStream raw = opened;
                  ZipInputStream zip = new ZipInputStream(new BufferedInputStream(raw))) {
-                if (raw == null) throw new Exception("O arquivo selecionado não pôde ser aberto.");
                 for (ZipEntry entry; (entry = zip.getNextEntry()) != null;) {
                     if (++count > MAX_ENTRIES) throw new Exception("O pacote contém arquivos demais.");
                     String name = entry.getName().replace('\\', '/');
@@ -125,16 +126,14 @@ final class GpuDriverManager {
             if (!isArm64Elf(library)) throw new Exception("A biblioteca não é um ELF ARM64 Android válido.");
 
             String id = slug(name) + "-" + slug(version);
+            // Save the metadata directory relative to the temporary extraction root
+            // before the directory is renamed into its final package location.
+            String relative = temporary.toPath().relativize(driverDir.toPath()).toString()
+                    .replace(File.separatorChar, '/');
+            if (".".equals(relative)) relative = "";
             File destination = new File(root, id);
             deleteRecursively(destination);
             if (!temporary.renameTo(destination)) throw new Exception("Não foi possível finalizar a instalação.");
-
-            String relative = destination.toPath().relativize(
-                    new File(destination, root.toPath().relativize(driverDir.toPath()).toString()).toPath()).toString();
-            // The metadata folder can be nested one level or live at the archive root.
-            File installedMetaDir = new File(destination, root.toPath().relativize(driverDir.toPath()).toString());
-            relative = destination.toPath().relativize(installedMetaDir.toPath()).toString().replace(File.separatorChar, '/');
-            if (".".equals(relative)) relative = "";
 
             File selected = new File(root, "selected");
             File selectedTmp = new File(root, "selected.tmp");
