@@ -1,0 +1,126 @@
+name: Build APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: "APK version name"
+        required: true
+        type: string
+        default: "3.7"
+      version_code:
+        description: "APK version code (integer)"
+        required: true
+        type: string
+        default: "1"
+
+permissions:
+  contents: read
+
+jobs:
+  build-apk:
+    name: Recompile game and build Android APK
+    runs-on: windows-2022
+    timeout-minutes: 180
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Protect game files and build artifact
+        shell: pwsh
+        env:
+          REPOSITORY_PRIVATE: ${{ github.event.repository.private }}
+        run: |
+          if ($env:REPOSITORY_PRIVATE -ne "true") {
+            throw "This build creates an APK containing code recompiled from the copyrighted game. Make this repository private before building/uploading the APK artifact."
+          }
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install pinned Android toolchain
+        shell: pwsh
+        run: |
+          sdkmanager --install "platform-tools" "platforms;android-34" "ndk;28.2.13676358" "cmake;3.31.6"
+          if (-not (Get-Command ninja -ErrorAction SilentlyContinue)) {
+            choco install ninja -y --no-progress
+          }
+          ninja --version
+          cmake --version
+          java -version
+
+      - name: Restore recompiler tool cache
+        uses: actions/cache@v4
+        with:
+          path: android/out/build/android-tools
+          key: darkwatch-recompiler-tools-windows-v1-${{ hashFiles('android/tools/**', 'android/config/game.toml') }}
+          restore-keys: |
+            darkwatch-recompiler-tools-windows-v1-
+
+      - name: Provide the user's own Darkwatch XBE
+        shell: pwsh
+        env:
+          DARKWATCH_XBE_URL: ${{ secrets.DARKWATCH_XBE_URL }}
+        run: |
+          $xbe = Join-Path $env:GITHUB_WORKSPACE "android/assets/default.xbe"
+          if (Test-Path $xbe) {
+            Write-Host "Using android/assets/default.xbe already present in the checkout."
+          } elseif (-not [string]::IsNullOrWhiteSpace($env:DARKWATCH_XBE_URL)) {
+            New-Item -ItemType Directory -Force -Path (Split-Path $xbe) | Out-Null
+            Invoke-WebRequest -Uri $env:DARKWATCH_XBE_URL -OutFile $xbe
+          } else {
+            throw "Missing the user's own Darkwatch USA default.xbe. Add it to android/assets/default.xbe for a private repository, or configure the DARKWATCH_XBE_URL Actions secret with a private download URL."
+          }
+          if (-not (Test-Path $xbe) -or (Get-Item $xbe).Length -lt 1MB) {
+            throw "The downloaded default.xbe is missing or unexpectedly small."
+          }
+          Write-Host "XBE file is present. Its contents and game data will not be uploaded as a separate artifact."
+
+      - name: Configure Gradle version
+        shell: pwsh
+        env:
+          VERSION_NAME: ${{ inputs.version_name }}
+          VERSION_CODE: ${{ inputs.version_code }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          if ($env:VERSION_NAME -notmatch '^[0-9A-Za-z._+-]+$') {
+            throw "version_name may contain only letters, numbers, dot, underscore, plus and hyphen."
+          }
+          if ($env:VERSION_CODE -notmatch '^\d+$') {
+            throw "version_code must be a positive integer."
+          }
+          "GRADLE_ARGS=-PversionCode=$($env:VERSION_CODE) -PversionName=$($env:VERSION_NAME)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Build using the repository's official build.bat procedure
+        shell: cmd
+        run: android\build.bat
+
+      - name: Verify APK output
+        shell: pwsh
+        run: |
+          $apk = Join-Path $env:GITHUB_WORKSPACE "android/app/build/outputs/apk/release/app-release.apk"
+          if (-not (Test-Path $apk)) {
+            throw "Build finished without producing app-release.apk."
+          }
+          Get-Item $apk | Format-List FullName, Length, LastWriteTime
+          Get-FileHash $apk -Algorithm SHA256
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: darkwatch-android-apk
+          path: android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 7
