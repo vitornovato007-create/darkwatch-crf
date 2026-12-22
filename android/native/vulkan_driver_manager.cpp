@@ -14,6 +14,7 @@
 #include <fstream>
 #include <string>
 #include <vector>
+#include <unistd.h>
 
 #include <sys/system_properties.h>
 #include <toml++/toml.hpp>
@@ -49,6 +50,14 @@ bool IsAdrenoDevice() {
            hardware.find("qualcomm") != std::string::npos;
 }
 
+bool IsMaliDevice() {
+    const std::string egl = Lower(Property("ro.hardware.egl"));
+    const std::string vulkan = Lower(Property("ro.hardware.vulkan"));
+    return access("/dev/mali0", F_OK) == 0 ||
+           egl.find("mali") != std::string::npos ||
+           vulkan.find("mali") != std::string::npos;
+}
+
 std::string RequestedDriver(const std::filesystem::path& settings_file) {
     try {
         const toml::table config = toml::parse_file(settings_file.string());
@@ -60,14 +69,16 @@ std::string RequestedDriver(const std::filesystem::path& settings_file) {
     return "original";
 }
 
-bool ReadSelectedPackage(std::filesystem::path& driver_dir, std::string& library_name) {
+bool ReadSelectedPackage(std::filesystem::path& driver_dir, std::string& library_name,
+                         const std::string& expected_backend) {
     const char* internal = SDL_GetAndroidInternalStoragePath();
     if (!internal || !*internal) return false;
     const std::filesystem::path root = std::filesystem::path(internal) / "gpu_drivers";
     std::ifstream selected(root / "selected");
-    std::string folder, subdir;
+    std::string folder, subdir, backend;
     if (!std::getline(selected, folder) || !std::getline(selected, subdir) ||
-        !std::getline(selected, library_name)) return false;
+        !std::getline(selected, library_name) || !std::getline(selected, backend)) return false;
+    if (backend != expected_backend) return false;
     if (folder.empty() || folder.find('/') != std::string::npos ||
         folder.find("..") != std::string::npos || library_name.empty() ||
         library_name.find('/') != std::string::npos || library_name.find("..") != std::string::npos)
@@ -121,18 +132,21 @@ bool InitializeSystemLoader() {
     return true;
 }
 
-bool InitializeAdrenoLoader() {
-    if (!IsAdrenoDevice()) {
-        Log(ANDROID_LOG_WARN,
-            "AdrenoTools was requested, but device properties do not identify a Qualcomm Adreno GPU. Using system driver.");
+bool InitializePackagedDriver(const std::string& expected_backend) {
+    const bool supported_gpu = expected_backend == "adreno" ? IsAdrenoDevice() : IsMaliDevice();
+    if (!supported_gpu) {
+        __android_log_print(ANDROID_LOG_WARN, "DARKWATCH-VK",
+                            "%s driver requested, but the device does not expose the matching GPU. Using system driver.",
+                            expected_backend.c_str());
         return InitializeSystemLoader();
     }
 
     std::filesystem::path driver_dir;
     std::string library_name;
-    if (!ReadSelectedPackage(driver_dir, library_name)) {
-        Log(ANDROID_LOG_WARN,
-            "AdrenoTools was requested but no valid imported driver package is selected. Using system driver.");
+    if (!ReadSelectedPackage(driver_dir, library_name, expected_backend)) {
+        __android_log_print(ANDROID_LOG_WARN, "DARKWATCH-VK",
+                            "%s driver requested but no matching imported package is selected. Using system driver.",
+                            expected_backend.c_str());
         return InitializeSystemLoader();
     }
 
@@ -149,6 +163,8 @@ bool InitializeAdrenoLoader() {
 
     const std::string driver_path = driver_dir.string() + "/";
     const std::string hook_path = hook_dir.string() + "/";
+    // AdrenoTools' custom-driver namespace loader is used without its optional
+    // KGSL memory-mapping hooks. This also supports Android PanVK/kbase packages.
     void* library = adrenotools_open_libvulkan(
         RTLD_NOW | RTLD_LOCAL,
         ADRENOTOOLS_DRIVER_CUSTOM,
@@ -160,32 +176,33 @@ bool InitializeAdrenoLoader() {
         nullptr);
     if (!library) {
         __android_log_print(ANDROID_LOG_ERROR, "DARKWATCH-VK",
-                            "adrenotools_open_libvulkan failed for %s", library_name.c_str());
+                            "AdrenoTools could not load %s package library %s",
+                            expected_backend.c_str(), library_name.c_str());
         return InitializeSystemLoader();
     }
 
     auto get_proc = reinterpret_cast<PFN_vkGetInstanceProcAddr>(
         dlsym(library, "vkGetInstanceProcAddr"));
     if (!get_proc) {
-        Log(ANDROID_LOG_ERROR, "Loaded Adreno driver has no vkGetInstanceProcAddr export. Using system driver.");
+        Log(ANDROID_LOG_ERROR, "Custom Vulkan driver has no vkGetInstanceProcAddr export. Using system driver.");
         dlclose(library);
         return InitializeSystemLoader();
     }
 
     // Keep the handle alive for the whole process. Volk's function pointers now
-    // resolve through this driver instead of Android's system libvulkan.
+    // resolve through the selected driver, not Android's system libvulkan.
     volkInitializeCustom(get_proc);
     if (!vkCreateInstance || !SupportsRequiredInstanceApi()) {
         Log(ANDROID_LOG_ERROR,
-            "The imported Adreno driver lacks Vulkan 1.1 or the required Android surface extensions. Using system driver.");
+            "Custom driver lacks Vulkan 1.1 or required Android surface extensions. Using system driver.");
         dlclose(library);
         return InitializeSystemLoader();
     }
     __android_log_print(ANDROID_LOG_INFO, "DARKWATCH-VK",
-                        "AdrenoTools custom driver active: %s", library_name.c_str());
+                        "Custom %s Vulkan driver active through AdrenoTools: %s",
+                        expected_backend.c_str(), library_name.c_str());
     return true;
 }
-
 }  // namespace
 
 bool Initialize(const std::filesystem::path& settings_file) {
@@ -193,12 +210,7 @@ bool Initialize(const std::filesystem::path& settings_file) {
     __android_log_print(ANDROID_LOG_INFO, "DARKWATCH-VK",
                         "Requested Vulkan backend: %s", requested.c_str());
 
-    if (requested == "adreno") return InitializeAdrenoLoader();
-    if (requested == "mali") {
-        Log(ANDROID_LOG_WARN,
-            "Mali/PanVK backend is not integrated yet. Keeping Android's system Vulkan driver.");
-        return InitializeSystemLoader();
-    }
+    if (requested == "adreno" || requested == "mali") return InitializePackagedDriver(requested);
     return InitializeSystemLoader();
 }
 
