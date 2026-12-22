@@ -41,6 +41,24 @@ CMake stops with `No recompiled code` until then, by design.
   Darkwatch `xbexbe.patch` needs 9 hunks rebased onto `99078b1` (only
   `shaders.h`/`shaders.cpp` matter for Android).
 
+## Interchangeable Vulkan drivers (in progress)
+
+The launcher now stores a Vulkan driver preference in the top-level
+`vulkan_driver` key of `darkwatch.toml`:
+
+- `original` — the Android system Vulkan driver (the only active backend in
+  this initial integration step).
+- `adreno` — reserved for the official AdrenoTools-backed custom-driver path.
+- `mali` — reserved for a separate Mali driver path (including future PanVK
+  experiments where the Android driver interface is compatible).
+
+**Important:** choosing Adreno or Mali currently records the preference only.
+The native startup diagnostic deliberately keeps the Android system driver
+active; it does not pretend that a custom driver was loaded. The next required
+engineering step is Vulkan function dispatch/loader integration before
+AdrenoTools or a Mali driver can safely replace the system loader. A driver
+must never be swapped after a Vulkan instance has been created.
+
 ## Mali support (from the Xbox-ports survey)
 
 `../analysis/xbox-ports-survey.md` §9 — the three reusable findings are in
