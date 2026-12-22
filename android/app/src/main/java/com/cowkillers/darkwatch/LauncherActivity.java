@@ -147,6 +147,7 @@ public class LauncherActivity extends Activity {
     // the legacy storage the manifest asks for
     private static final boolean ALL_FILES_ACCESS = Build.VERSION.SDK_INT >= 30;
     private static final int STORAGE_REQUEST = 0x426C;
+    private static final int GPU_DRIVER_REQUEST = 0xAD20;
     private boolean storageAsked;  // the permission was asked for this run
 
     private boolean hasStorageAccess() {
@@ -203,6 +204,25 @@ public class LauncherActivity extends Activity {
 
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == GPU_DRIVER_REQUEST) {
+            Uri driverUri = resultCode == RESULT_OK && data != null ? data.getData() : null;
+            if (driverUri == null) return;
+            importing = true;
+            new Thread(() -> {
+                GpuDriverManager.Result result = GpuDriverManager.install(this, driverUri);
+                runOnUiThread(() -> {
+                    importing = false;
+                    if (result.ok) {
+                        LauncherSettings.setVulkanDriver(this, "adreno");
+                        Toast.makeText(this, getString(R.string.gpu_driver_imported, result.name), Toast.LENGTH_LONG).show();
+                    } else {
+                        Toast.makeText(this, result.message, Toast.LENGTH_LONG).show();
+                    }
+                    tellOfUpdate();
+                });
+            }, "DarkwatchGpuDriverImport").start();
+            return;
+        }
         if (requestCode != GameImporter.REQUEST) {
             super.onActivityResult(requestCode, resultCode, data);
             return;
@@ -293,6 +313,7 @@ public class LauncherActivity extends Activity {
             getString(R.string.opt_check_startup),
             getString(R.string.opt_check_now),
             getString(R.string.opt_vulkan_driver),
+            getString(R.string.opt_import_adreno_driver),
             getString(R.string.opt_reset),
         };
         dialog = new AlertDialog.Builder(this, R.style.DarkwatchDialog)
@@ -309,7 +330,8 @@ public class LauncherActivity extends Activity {
                         case 7: chooseCheckStartup(); break;
                         case 8: checkForUpdates(); break;
                         case 9: chooseVulkanDriver(); break;
-                        case 10: resetDefaults(); break;
+                        case 10: startGpuDriverImport(); break;
+                        case 11: resetDefaults(); break;
                         default: break;
                     }
                 })
@@ -596,12 +618,35 @@ public class LauncherActivity extends Activity {
                 .setTitle(R.string.opt_vulkan_driver)
                 .setMessage(R.string.opt_vulkan_driver_notice)
                 .setSingleChoiceItems(labels, checked, (d, which) -> {
-                    LauncherSettings.setVulkanDriver(this, values[which]);
+                    String selected = values[which];
+                    if ("adreno".equals(selected) && !GpuDriverManager.hasSelectedDriver(this)) {
+                        d.dismiss();
+                        new AlertDialog.Builder(this, R.style.DarkwatchDialog)
+                                .setTitle(R.string.opt_import_adreno_driver)
+                                .setMessage("Antes de ativar AdrenoTools, importe um pacote de driver compatível.")
+                                .setPositiveButton("Importar ZIP", (ignored, action) -> startGpuDriverImport())
+                                .setNegativeButton(R.string.launcher_cancel, null)
+                                .show();
+                        return;
+                    }
+                    LauncherSettings.setVulkanDriver(this, selected);
                     d.dismiss();
                     Toast.makeText(this, R.string.opt_vulkan_driver_saved, Toast.LENGTH_LONG).show();
                 })
                 .setNegativeButton(R.string.launcher_cancel, null)
                 .show();
+    }
+
+    private void startGpuDriverImport() {
+        if (importing) return;
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("application/zip");
+        try {
+            startActivityForResult(intent, GPU_DRIVER_REQUEST);
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(this, "Nenhum seletor de arquivos disponível.", Toast.LENGTH_LONG).show();
+        }
     }
 
     private void chooseCheckStartup() {
