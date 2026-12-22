@@ -47,39 +47,45 @@ The launcher stores a Vulkan backend preference in the top-level
 `vulkan_driver` key of `darkwatch.toml`.
 
 - `original` — Android system Vulkan loader.
-- `adreno` — loads an imported AdrenoTools-compatible driver package before
-  Volk and before the Vulkan instance is created. This path is only attempted
-  when Android system properties identify a Qualcomm/Adreno device.
-- `mali` — reserved for a separate Mali path. It currently logs that PanVK
-  is not integrated and safely keeps the Android system driver.
+- `adreno` — imported Adreno/Turnip package, loaded through AdrenoTools.
+- `mali` — imported Mali/PanVK package, loaded through the same AdrenoTools
+  custom-driver linker namespace, without enabling its optional KGSL-specific
+  memory-mapping hooks.
 
-### Adreno driver packages
+### Importing a driver
 
-Use the launcher option **Importar pacote de driver Adreno (.zip)** and choose
-an AdrenoTools-compatible ZIP. The archive must contain exactly one
-`meta.json` and the ARM64 driver library named by its `libraryName` field;
-the library may be in the same folder as `meta.json`, and companion shared
-libraries are kept beside it. The importer validates the ZIP paths, limits
-the expanded size to 512 MB, checks the Android minimum API when provided,
-and verifies that the main library is an AArch64 ELF.
+Use **Importar pacote de driver GPU (.zip)** in the launcher options. The ZIP
+must contain exactly one `meta.json` and the ARM64 Android driver library
+named by its `libraryName` field. The importer identifies the backend from
+the library/vendor metadata: Qualcomm/Adreno or Mesa Freedreno packages are
+classified as Adreno; PanVK/Panfrost/Mali libraries are classified as Mali.
+The library may be in the same folder as `meta.json`, and companion shared
+libraries are kept beside it.
 
-Packages are extracted to the app-private `files/gpu_drivers/` directory.
-They are not loaded from shared storage or an SD card. The selected package is
-opened by AdrenoTools with the application's `nativeLibraryDir` as its hook
-directory. The APK uses legacy native-library packaging and includes the four
-AdrenoTools hook libraries.
+The importer validates ZIP paths, limits the expanded size to 512 MB, checks
+the Android minimum API when provided, and verifies that the main library is
+an AArch64 ELF. Packages are extracted to app-private
+`files/gpu_drivers/`; they are never loaded from shared storage or an SD card.
 
-The Vulkan renderer and ImGui backend use Volk's dynamic dispatch table. On
-Adreno, the table is initialized from the `vkGetInstanceProcAddr` exported by
-AdrenoTools; otherwise it uses Android's system loader. If the package cannot
-be loaded, the app logs the reason and falls back to the system driver. Close
-the app completely and reopen it after changing the selected driver: a Vulkan
-loader cannot safely be replaced after an instance has been created.
+The selected package is opened before Volk and before the Vulkan instance is
+created. Adreno packages are only attempted when Android properties identify
+a Qualcomm/Adreno GPU. Mali packages are only attempted when the device
+exposes a Mali GPU (including `/dev/mali0`). Both use AdrenoTools' custom
+driver namespace loader with the app's `nativeLibraryDir` for its hook
+libraries. The optional AdrenoTools KGSL memory-mapping feature is not enabled.
 
-**Mali/PanVK is not supported by this AdrenoTools integration.** No Mali driver
-is loaded through AdrenoTools, and the Mali selection currently remains on the
-system driver until a separate Android-compatible Mali loader is implemented
-and validated.
+The Vulkan renderer and ImGui backend use Volk's dynamic dispatch table. The
+selected driver must export `vkGetInstanceProcAddr`, support Vulkan 1.1 and
+the Android surface extensions required by the renderer. If loading or these
+checks fail, the app logs the reason and falls back to Android's system driver.
+Close the app completely and reopen it after changing the selected driver:
+a Vulkan loader cannot safely be replaced after an instance has been created.
+
+PanVK builds for Android/kbase are a separate Mesa driver family from Turnip.
+Use an Android ARM64 package (for example, one containing
+`libvulkan_panfrost.so`), not a Wayland or glibc package. PanVK support still
+needs real-device validation in this game; a successful library load does not
+guarantee that presentation, gralloc or game rendering will work.
 
 ## Mali support (from the Xbox-ports survey)
 
