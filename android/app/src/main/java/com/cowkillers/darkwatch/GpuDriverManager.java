@@ -29,22 +29,24 @@ final class GpuDriverManager {
         final boolean ok;
         final String name;
         final String message;
+        final String backend;
 
-        Result(boolean ok, String name, String message) {
+        Result(boolean ok, String name, String message, String backend) {
             this.ok = ok;
             this.name = name;
             this.message = message;
+            this.backend = backend;
         }
     }
 
     private GpuDriverManager() {}
 
-    static boolean hasSelectedDriver(Context context) {
+    static boolean hasSelectedDriver(Context context, String expectedBackend) {
         File selected = new File(new File(context.getFilesDir(), "gpu_drivers"), "selected");
         if (!selected.isFile()) return false;
         try {
             List<String> lines = Files.readAllLines(selected.toPath(), StandardCharsets.UTF_8);
-            if (lines.size() < 3) return false;
+            if (lines.size() < 4 || !expectedBackend.equals(lines.get(3))) return false;
             File folder = new File(new File(context.getFilesDir(), "gpu_drivers"), lines.get(0));
             File driverDir = lines.get(1).isEmpty() ? folder : new File(folder, lines.get(1));
             return new File(driverDir, lines.get(2)).isFile();
@@ -121,6 +123,20 @@ final class GpuDriverManager {
             if (json.optInt("schemaVersion", 1) != 1)
                 throw new Exception("Versão de formato do pacote não suportada.");
 
+            String lowerLibrary = libraryName.toLowerCase(Locale.ROOT);
+            String lowerName = name.toLowerCase(Locale.ROOT);
+            String vendor = json.optString("vendor", "").toLowerCase(Locale.ROOT);
+            final String backend;
+            if (lowerLibrary.contains("panfrost") || lowerLibrary.contains("panvk")
+                    || lowerLibrary.contains("mali") || lowerName.contains("panvk")) {
+                backend = "mali";
+            } else if (vendor.contains("qualcomm") || lowerLibrary.contains("freedreno")
+                    || lowerLibrary.contains("adreno") || lowerLibrary.startsWith("vulkan.ad")) {
+                backend = "adreno";
+            } else {
+                throw new Exception("Não foi possível identificar se o pacote é Adreno/Turnip ou Mali/PanVK.");
+            }
+
             File driverDir = meta.getParentFile();
             File library = new File(driverDir, libraryName);
             if (!library.isFile()) throw new Exception("A biblioteca indicada em libraryName não está no pacote.");
@@ -138,15 +154,15 @@ final class GpuDriverManager {
 
             File selected = new File(root, "selected");
             File selectedTmp = new File(root, "selected.tmp");
-            String selection = id + "\n" + relative + "\n" + libraryName + "\n";
+            String selection = id + "\n" + relative + "\n" + libraryName + "\n" + backend + "\n";
             Files.write(selectedTmp.toPath(), selection.getBytes(StandardCharsets.UTF_8));
             if (selected.exists() && !selected.delete()) throw new Exception("Não foi possível atualizar o driver selecionado.");
             if (!selectedTmp.renameTo(selected)) throw new Exception("Não foi possível salvar a seleção do driver.");
 
-            return new Result(true, name + " " + version, "");
+            return new Result(true, name + " " + version, "", backend);
         } catch (Exception e) {
             deleteRecursively(temporary);
-            return new Result(false, "", e.getMessage() == null ? "Erro ao instalar o driver." : e.getMessage());
+            return new Result(false, "", e.getMessage() == null ? "Erro ao instalar o driver." : e.getMessage(), "");
         }
     }
 
