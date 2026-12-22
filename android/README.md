@@ -43,27 +43,43 @@ CMake stops with `No recompiled code` until then, by design.
 
 ## Interchangeable Vulkan drivers (in progress)
 
-The launcher now stores a Vulkan driver preference in the top-level
-`vulkan_driver` key of `darkwatch.toml`:
+The launcher stores a Vulkan backend preference in the top-level
+`vulkan_driver` key of `darkwatch.toml`.
 
-- `original` — the Android system Vulkan driver (the only active backend in
-  this initial integration step).
-- `adreno` — reserved for the official AdrenoTools-backed custom-driver path.
-- `mali` — reserved for a separate Mali driver path (including future PanVK
-  experiments where the Android driver interface is compatible).
+- `original` — Android system Vulkan loader.
+- `adreno` — loads an imported AdrenoTools-compatible driver package before
+  Volk and before the Vulkan instance is created. This path is only attempted
+  when Android system properties identify a Qualcomm/Adreno device.
+- `mali` — reserved for a separate Mali path. It currently logs that PanVK
+  is not integrated and safely keeps the Android system driver.
 
-**Current implementation stage:** the renderer and Dear ImGui Vulkan
-backend now use Volk for dynamically resolved Vulkan entry points. The Android
-surface is created directly with `vkCreateAndroidSurfaceKHR`, so SDL does not
-open a second Vulkan loader. The system Android loader is still the active
-backend for all three selections.
+### Adreno driver packages
 
-**Important:** selecting Adreno or Mali still records the preference and logs
-that the requested backend is not active. AdrenoTools has not yet been added
-to the native build or supplied with a driver package, and PanVK has not been
-integrated. The dispatch refactor is groundwork, not a claim that alternate
-drivers already load. A driver must be selected before Vulkan initialization
-and must never be swapped after a Vulkan instance has been created.
+Use the launcher option **Importar pacote de driver Adreno (.zip)** and choose
+an AdrenoTools-compatible ZIP. The archive must contain exactly one
+`meta.json` and the ARM64 driver library named by its `libraryName` field;
+the library may be in the same folder as `meta.json`, and companion shared
+libraries are kept beside it. The importer validates the ZIP paths, limits
+the expanded size to 512 MB, checks the Android minimum API when provided,
+and verifies that the main library is an AArch64 ELF.
+
+Packages are extracted to the app-private `files/gpu_drivers/` directory.
+They are not loaded from shared storage or an SD card. The selected package is
+opened by AdrenoTools with the application's `nativeLibraryDir` as its hook
+directory. The APK uses legacy native-library packaging and includes the four
+AdrenoTools hook libraries.
+
+The Vulkan renderer and ImGui backend use Volk's dynamic dispatch table. On
+Adreno, the table is initialized from the `vkGetInstanceProcAddr` exported by
+AdrenoTools; otherwise it uses Android's system loader. If the package cannot
+be loaded, the app logs the reason and falls back to the system driver. Close
+the app completely and reopen it after changing the selected driver: a Vulkan
+loader cannot safely be replaced after an instance has been created.
+
+**Mali/PanVK is not supported by this AdrenoTools integration.** No Mali driver
+is loaded through AdrenoTools, and the Mali selection currently remains on the
+system driver until a separate Android-compatible Mali loader is implemented
+and validated.
 
 ## Mali support (from the Xbox-ports survey)
 
