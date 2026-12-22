@@ -1,10 +1,18 @@
-// Vulkan loader bootstrap and selected-driver diagnostics.
+// Selects the Vulkan loader before SDL creates the Android window or Vulkan creates an instance.
 #include "vulkan_driver_manager.h"
 
+#include <SDL3/SDL_system.h>
+#include <adrenotools/driver.h>
 #include <android/log.h>
+#include <dlfcn.h>
 #include <volk.h>
 
+#include <algorithm>
+#include <cctype>
+#include <filesystem>
+#include <fstream>
 #include <string>
+#include <vector>
 
 #include <sys/system_properties.h>
 #include <toml++/toml.hpp>
@@ -12,10 +20,32 @@
 namespace vulkan_driver {
 namespace {
 
+void Log(int priority, const char* format, const char* a = "", const char* b = "") {
+    __android_log_print(priority, "DARKWATCH-VK", format, a, b);
+}
+
 std::string Property(const char* name) {
     char value[PROP_VALUE_MAX] = {};
     if (__system_property_get(name, value) <= 0) return {};
     return value;
+}
+
+std::string Lower(std::string value) {
+    std::transform(value.begin(), value.end(), value.begin(),
+                   [](unsigned char c) { return char(std::tolower(c)); });
+    return value;
+}
+
+bool IsAdrenoDevice() {
+    const std::string egl = Lower(Property("ro.hardware.egl"));
+    const std::string vulkan = Lower(Property("ro.hardware.vulkan"));
+    const std::string manufacturer = Lower(Property("ro.soc.manufacturer"));
+    const std::string hardware = Lower(Property("ro.hardware"));
+    return egl.find("adreno") != std::string::npos ||
+           vulkan.find("adreno") != std::string::npos ||
+           manufacturer.find("qualcomm") != std::string::npos ||
+           hardware.find("qcom") != std::string::npos ||
+           hardware.find("qualcomm") != std::string::npos;
 }
 
 std::string RequestedDriver(const std::filesystem::path& settings_file) {
@@ -24,41 +54,122 @@ std::string RequestedDriver(const std::filesystem::path& settings_file) {
         const std::string value = config["vulkan_driver"].value_or(std::string("original"));
         if (value == "adreno" || value == "mali" || value == "original") return value;
     } catch (...) {
-        // A missing or not-yet-created settings file means the default driver.
+        // Missing settings file means the system driver.
     }
     return "original";
+}
+
+bool ReadSelectedPackage(std::filesystem::path& driver_dir, std::string& library_name) {
+    const char* internal = SDL_GetAndroidInternalStoragePath();
+    if (!internal || !*internal) return false;
+    const std::filesystem::path root = std::filesystem::path(internal) / "gpu_drivers";
+    std::ifstream selected(root / "selected");
+    std::string folder, subdir;
+    if (!std::getline(selected, folder) || !std::getline(selected, subdir) ||
+        !std::getline(selected, library_name)) return false;
+    if (folder.empty() || folder.find('/') != std::string::npos ||
+        folder.find("..") != std::string::npos || library_name.empty() ||
+        library_name.find('/') != std::string::npos || library_name.find("..") != std::string::npos)
+        return false;
+
+    const auto package_root = (root / folder).lexically_normal();
+    const auto candidate = (package_root / subdir).lexically_normal();
+    const auto relative = candidate.lexically_relative(package_root);
+    if (relative.empty() || relative.native().starts_with("..")) return false;
+    if (!std::filesystem::is_regular_file(candidate / library_name)) return false;
+    driver_dir = candidate;
+    return true;
+}
+
+std::filesystem::path NativeLibraryDirectory() {
+    Dl_info info{};
+    if (!dladdr(reinterpret_cast<void*>(&Initialize), &info) || !info.dli_fname) return {};
+    return std::filesystem::path(info.dli_fname).parent_path();
+}
+
+bool InitializeSystemLoader() {
+    const VkResult result = volkInitialize();
+    if (result != VK_SUCCESS) {
+        __android_log_print(ANDROID_LOG_ERROR, "DARKWATCH-VK",
+                            "volkInitialize(system) failed: %d", int(result));
+        return false;
+    }
+    Log(ANDROID_LOG_INFO, "Vulkan loader: Android system driver active");
+    return true;
+}
+
+bool InitializeAdrenoLoader() {
+    if (!IsAdrenoDevice()) {
+        Log(ANDROID_LOG_WARN,
+            "AdrenoTools was requested, but device properties do not identify a Qualcomm Adreno GPU. Using system driver.");
+        return InitializeSystemLoader();
+    }
+
+    std::filesystem::path driver_dir;
+    std::string library_name;
+    if (!ReadSelectedPackage(driver_dir, library_name)) {
+        Log(ANDROID_LOG_WARN,
+            "AdrenoTools was requested but no valid imported driver package is selected. Using system driver.");
+        return InitializeSystemLoader();
+    }
+
+    const std::filesystem::path hook_dir = NativeLibraryDirectory();
+    if (hook_dir.empty() ||
+        !std::filesystem::is_regular_file(hook_dir / "libmain_hook.so") ||
+        !std::filesystem::is_regular_file(hook_dir / "libhook_impl.so") ||
+        !std::filesystem::is_regular_file(hook_dir / "libfile_redirect_hook.so") ||
+        !std::filesystem::is_regular_file(hook_dir / "libgsl_alloc_hook.so")) {
+        Log(ANDROID_LOG_ERROR,
+            "AdrenoTools hook libraries are missing from nativeLibraryDir. Using system driver.");
+        return InitializeSystemLoader();
+    }
+
+    const std::string driver_path = driver_dir.string() + "/";
+    void* library = adrenotools_open_libvulkan(
+        RTLD_NOW | RTLD_LOCAL,
+        ADRENOTOOLS_DRIVER_CUSTOM,
+        nullptr,
+        hook_dir.c_str(),
+        driver_path.c_str(),
+        library_name.c_str(),
+        nullptr,
+        nullptr);
+    if (!library) {
+        __android_log_print(ANDROID_LOG_ERROR, "DARKWATCH-VK",
+                            "adrenotools_open_libvulkan failed for %s", library_name.c_str());
+        return InitializeSystemLoader();
+    }
+
+    auto get_proc = reinterpret_cast<PFN_vkGetInstanceProcAddr>(
+        dlsym(library, "vkGetInstanceProcAddr"));
+    if (!get_proc) {
+        Log(ANDROID_LOG_ERROR, "Loaded Adreno driver has no vkGetInstanceProcAddr export. Using system driver.");
+        dlclose(library);
+        return InitializeSystemLoader();
+    }
+
+    // Keep the handle alive for the whole process. Volk's function pointers now
+    // resolve through this driver instead of Android's system libvulkan.
+    volkInitializeCustom(get_proc);
+    __android_log_print(ANDROID_LOG_INFO, "DARKWATCH-VK",
+                        "AdrenoTools custom driver active: %s", library_name.c_str());
+    return true;
 }
 
 }  // namespace
 
 bool Initialize(const std::filesystem::path& settings_file) {
     const std::string requested = RequestedDriver(settings_file);
-    const std::string egl = Property("ro.hardware.egl");
-    const std::string vulkan = Property("ro.hardware.vulkan");
-    const std::string board = Property("ro.board.platform");
+    __android_log_print(ANDROID_LOG_INFO, "DARKWATCH-VK",
+                        "Requested Vulkan backend: %s", requested.c_str());
 
-    // The renderer and ImGui now use Volk's dynamically resolved entry points.
-    // For this stage the active loader remains Android's system loader; the next
-    // stage can supply AdrenoTools' vkGetInstanceProcAddr without changing callers.
-    const VkResult result = volkInitialize();
-    if (result != VK_SUCCESS) {
-        __android_log_print(ANDROID_LOG_ERROR, "DARKWATCH-VK",
-                "loader: volkInitialize failed (%d)", int(result));
-        return false;
+    if (requested == "adreno") return InitializeAdrenoLoader();
+    if (requested == "mali") {
+        Log(ANDROID_LOG_WARN,
+            "Mali/PanVK backend is not integrated yet. Keeping Android's system Vulkan driver.");
+        return InitializeSystemLoader();
     }
-
-    if (requested == "original") {
-        __android_log_print(ANDROID_LOG_INFO, "DARKWATCH-VK",
-                "driver: requested=original active=android-system via-volk egl=%s vulkan=%s board=%s",
-                egl.c_str(), vulkan.c_str(), board.c_str());
-        return true;
-    }
-
-    __android_log_print(ANDROID_LOG_WARN, "DARKWATCH-VK",
-            "driver: requested=%s active=android-system via-volk; alternate driver loading is not enabled yet. "
-            "egl=%s vulkan=%s board=%s",
-            requested.c_str(), egl.c_str(), vulkan.c_str(), board.c_str());
-    return true;
+    return InitializeSystemLoader();
 }
 
 }  // namespace vulkan_driver
