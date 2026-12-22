@@ -68,6 +68,12 @@
     <string name="opt_touch_opacity_85">85% — padrão</string>
     <string name="opt_touch_opacity_100">100% — opaco</string>
     <string name="opt_touch_hint">Dica: dentro do jogo, em Configurações → TOUCH, dá para mover cada botão na tela e trocar a aparência.</string>
+    <string name="opt_vulkan_driver">Driver Vulkan (experimental)</string>
+    <string name="opt_vulkan_driver_original">Original do Android</string>
+    <string name="opt_vulkan_driver_adreno">Adreno (experimental)</string>
+    <string name="opt_vulkan_driver_mali">Mali / PanVK (experimental)</string>
+    <string name="opt_vulkan_driver_notice">A seleção está sendo preparada. Nesta etapa, drivers personalizados ainda não são carregados: o jogo continuará usando o driver Vulkan original do Android. Reinicie o jogo após alterar a preferência.</string>
+    <string name="opt_vulkan_driver_saved">Preferência salva. O driver original continua ativo nesta versão.</string>
     <string name="opt_check_startup">Verificar atualizações ao iniciar</string>
     <string name="opt_check_now">Verificar atualizações agora</string>
     <string name="opt_reset">Restaurar padrões</string>
