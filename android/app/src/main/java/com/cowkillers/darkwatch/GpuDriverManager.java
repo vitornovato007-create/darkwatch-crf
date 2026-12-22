@@ -95,6 +95,7 @@ final class GpuDriverManager {
             List<File> metas = findNamed(temporary, "meta.json");
             if (metas.size() != 1) throw new Exception("O ZIP precisa conter exatamente um meta.json.");
             File meta = metas.get(0);
+            if (meta.length() > 1024L * 1024L) throw new Exception("O meta.json excede 1 MB.");
             JSONObject json;
             try (FileInputStream in = new FileInputStream(meta)) {
                 byte[] bytes = new byte[(int) meta.length()];
@@ -113,7 +114,7 @@ final class GpuDriverManager {
             int minApi = json.optInt("minApi", 0);
             if (name.isEmpty() || version.isEmpty() || libraryName.isEmpty())
                 throw new Exception("O meta.json precisa definir name, driverVersion e libraryName.");
-            if (libraryName.contains("/") || libraryName.contains("\\\\") || !libraryName.endsWith(".so"))
+            if (libraryName.contains("/") || libraryName.contains("\\") || !libraryName.endsWith(".so"))
                 throw new Exception("O nome da biblioteca do driver é inválido.");
             if (minApi > 0 && Build.VERSION.SDK_INT < minApi)
                 throw new Exception("Este driver exige Android API " + minApi + " ou superior.");
