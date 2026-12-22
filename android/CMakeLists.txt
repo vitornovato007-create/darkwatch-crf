@@ -124,7 +124,6 @@ FetchContent_Declare(volk GIT_REPOSITORY https://github.com/zeux/volk.git
 FetchContent_Declare(adrenotools
     GIT_REPOSITORY https://github.com/bylaws/libadrenotools.git
     GIT_TAG 8fae8ce254dfc1344527e05301e43f37dea2df80
-    GIT_SHALLOW TRUE
     GIT_SUBMODULES lib/linkernsbypass
     GIT_SUBMODULES_RECURSE TRUE)
 FetchContent_MakeAvailable(glslang tomlplusplus imgui volk adrenotools)
