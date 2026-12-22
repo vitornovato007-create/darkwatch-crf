@@ -1523,14 +1523,18 @@ bool VulkanBackend::CreateSurface() {
     // Android has not handed the window back yet (resuming, or a surface change): wait for it without asking SDL,
     // which only fails, and log the outage once, not every present
     SDL_PropertiesID props = SDL_GetWindowProperties(host::Window());
-    if (!SDL_GetPointerProperty(props, SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER, nullptr)) {
+    void* native_window_ptr = SDL_GetPointerProperty(props, SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER, nullptr);
+    if (!native_window_ptr) {
         if (surface_failures_++ == 0) LOGI("vulkan: waiting for Android's window");
         return false;
     }
-    auto* native_window = static_cast<ANativeWindow*>(
-        SDL_GetPointerProperty(props, SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER, nullptr));
+    auto* native_window = static_cast<ANativeWindow*>(native_window_ptr);
     if (!native_window) {
         if (surface_failures_++ == 0) LOGE("vulkan: Android native window is unavailable");
+        return false;
+    }
+    if (!vkCreateAndroidSurfaceKHR) {
+        if (surface_failures_++ == 0) LOGE("vulkan: VK_KHR_android_surface entry point is unavailable");
         return false;
     }
     VkAndroidSurfaceCreateInfoKHR surface_info{VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR};
