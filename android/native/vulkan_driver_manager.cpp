@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -87,6 +88,28 @@ std::filesystem::path NativeLibraryDirectory() {
     return std::filesystem::path(info.dli_fname).parent_path();
 }
 
+bool SupportsRequiredInstanceApi() {
+    if (!vkEnumerateInstanceVersion || !vkEnumerateInstanceExtensionProperties) return false;
+
+    uint32_t api_version = VK_API_VERSION_1_0;
+    if (vkEnumerateInstanceVersion(&api_version) != VK_SUCCESS ||
+        api_version < VK_API_VERSION_1_1) return false;
+
+    uint32_t count = 0;
+    if (vkEnumerateInstanceExtensionProperties(nullptr, &count, nullptr) != VK_SUCCESS) return false;
+    std::vector<VkExtensionProperties> extensions(count);
+    if (vkEnumerateInstanceExtensionProperties(nullptr, &count, extensions.data()) != VK_SUCCESS)
+        return false;
+
+    const auto has_extension = [&](const char* name) {
+        return std::any_of(extensions.begin(), extensions.end(), [&](const VkExtensionProperties& ext) {
+            return std::strcmp(ext.extensionName, name) == 0;
+        });
+    };
+    return has_extension(VK_KHR_SURFACE_EXTENSION_NAME) &&
+           has_extension(VK_KHR_ANDROID_SURFACE_EXTENSION_NAME);
+}
+
 bool InitializeSystemLoader() {
     const VkResult result = volkInitialize();
     if (result != VK_SUCCESS) {
@@ -152,9 +175,9 @@ bool InitializeAdrenoLoader() {
     // Keep the handle alive for the whole process. Volk's function pointers now
     // resolve through this driver instead of Android's system libvulkan.
     volkInitializeCustom(get_proc);
-    if (!vkCreateInstance || !vkEnumerateInstanceExtensionProperties || !vkEnumerateInstanceVersion) {
+    if (!vkCreateInstance || !SupportsRequiredInstanceApi()) {
         Log(ANDROID_LOG_ERROR,
-            "AdrenoTools returned an incomplete Vulkan entry-point table. Using system driver.");
+            "The imported Adreno driver lacks Vulkan 1.1 or the required Android surface extensions. Using system driver.");
         dlclose(library);
         return InitializeSystemLoader();
     }
