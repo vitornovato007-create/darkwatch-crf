@@ -35,6 +35,7 @@
 #include "host.h"
 #include "image_symbols.h"
 #include "kernel/kernel.h"
+#include "vulkan_driver_manager.h"
 
 namespace {
 
@@ -382,6 +383,9 @@ int main(int, char**) {
     setenv("XBE_SESSION_LOG", "1", 1);
     logx::Init((app::ExeDir() / "logs").string(), app::kGame.log);
     app::Load();
+    // Resolve the requested Vulkan backend before SDL creates the Vulkan window.
+    // Custom Adreno/Mali loading remains safely disabled until the dispatch layer is integrated.
+    vulkan_driver::Initialize(app::ExeDir() / "darkwatch.toml");
     if (app::kGame.init) app::kGame.init();
     app::LogSystem();
 
