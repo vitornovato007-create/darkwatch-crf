@@ -20,8 +20,8 @@
 namespace vulkan_driver {
 namespace {
 
-void Log(int priority, const char* format, const char* a = "", const char* b = "") {
-    __android_log_print(priority, "DARKWATCH-VK", format, a, b);
+void Log(int priority, const char* message) {
+    __android_log_write(priority, "DARKWATCH-VK", message);
 }
 
 std::string Property(const char* name) {
