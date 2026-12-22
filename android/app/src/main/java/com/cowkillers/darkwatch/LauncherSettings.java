@@ -86,6 +86,7 @@ final class LauncherSettings {
                     + "fps_cap = " + FPS_DEFAULT + "\n"
                     + "vsync = " + VSYNC_DEFAULT + "\n"
                     + "skip_intros = " + SKIP_INTROS_DEFAULT + "\n"
+                    + "vulkan_driver = \"original\"\n"
                     + "defaults = 2\n";
             Files.write(f.toPath(), text.getBytes(StandardCharsets.UTF_8));
         } catch (IOException e) {
