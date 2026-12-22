@@ -52,12 +52,18 @@ The launcher now stores a Vulkan driver preference in the top-level
 - `mali` — reserved for a separate Mali driver path (including future PanVK
   experiments where the Android driver interface is compatible).
 
-**Important:** choosing Adreno or Mali currently records the preference only.
-The native startup diagnostic deliberately keeps the Android system driver
-active; it does not pretend that a custom driver was loaded. The next required
-engineering step is Vulkan function dispatch/loader integration before
-AdrenoTools or a Mali driver can safely replace the system loader. A driver
-must never be swapped after a Vulkan instance has been created.
+**Current implementation stage:** the renderer and Dear ImGui Vulkan
+backend now use Volk for dynamically resolved Vulkan entry points. The Android
+surface is created directly with `vkCreateAndroidSurfaceKHR`, so SDL does not
+open a second Vulkan loader. The system Android loader is still the active
+backend for all three selections.
+
+**Important:** selecting Adreno or Mali still records the preference and logs
+that the requested backend is not active. AdrenoTools has not yet been added
+to the native build or supplied with a driver package, and PanVK has not been
+integrated. The dispatch refactor is groundwork, not a claim that alternate
+drivers already load. A driver must be selected before Vulkan initialization
+and must never be swapped after a Vulkan instance has been created.
 
 ## Mali support (from the Xbox-ports survey)
 
