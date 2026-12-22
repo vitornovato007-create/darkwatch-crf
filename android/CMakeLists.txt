@@ -128,6 +128,13 @@ FetchContent_Declare(adrenotools
     GIT_SUBMODULES_RECURSE TRUE)
 FetchContent_MakeAvailable(glslang tomlplusplus imgui volk adrenotools)
 
+# All native libraries in the APK must be compatible with Android's 16 KB page-size devices.
+foreach(adrenotools_hook IN ITEMS main_hook file_redirect_hook gsl_alloc_hook hook_impl)
+    if(TARGET ${adrenotools_hook})
+        target_link_options(${adrenotools_hook} PRIVATE -Wl,-z,max-page-size=16384)
+    endif()
+endforeach()
+
 # the SDK's runtime but its Windows parts, and those the game replaces (src/sound, src/d3d)
 file(GLOB RUNTIME_SOURCES ${SDK}/runtime/*/*.cpp)
 list(FILTER RUNTIME_SOURCES EXCLUDE REGEX
