@@ -1,9 +1,10 @@
 // The title's Direct3D 8 calls drawn with Vulkan 1.1, dynamic rendering and a timeline semaphore. The SDK's
 // translated shaders are HLSL, which glslang turns into SPIR-V (vk_shader.cpp).
-#include <vulkan/vulkan.h>
+#include <volk.h>
+#include <vulkan/vulkan_android.h>
+#include <android/native_window.h>
 
 #include <SDL3/SDL.h>
-#include <SDL3/SDL_vulkan.h>
 
 #include <algorithm>
 #include <array>
@@ -1495,9 +1496,12 @@ bool VulkanBackend::Init(uint32_t width, uint32_t height) {
 }
 
 bool VulkanBackend::CreateInstance() {
-    uint32_t n = 0;
-    const char* const* sdl = SDL_Vulkan_GetInstanceExtensions(&n);
-    std::vector<const char*> exts(sdl, sdl + n);
+    // This Android host creates its surface with vkCreateAndroidSurfaceKHR directly.
+    // Keeping the extension list here avoids SDL loading a second Vulkan loader.
+    std::vector<const char*> exts{
+        VK_KHR_SURFACE_EXTENSION_NAME,
+        VK_KHR_ANDROID_SURFACE_EXTENSION_NAME,
+    };
     uint32_t loader = VK_API_VERSION_1_1;
     vkEnumerateInstanceVersion(&loader);
     VkApplicationInfo ai{VK_STRUCTURE_TYPE_APPLICATION_INFO};
@@ -1509,6 +1513,7 @@ bool VulkanBackend::CreateInstance() {
     ci.enabledExtensionCount = uint32_t(exts.size());
     ci.ppEnabledExtensionNames = exts.data();
     VK_CHECK(vkCreateInstance(&ci, nullptr, &instance_));
+    volkLoadInstance(instance_);
     return true;
 }
 
@@ -1522,9 +1527,18 @@ bool VulkanBackend::CreateSurface() {
         if (surface_failures_++ == 0) LOGI("vulkan: waiting for Android's window");
         return false;
     }
-    if (!SDL_Vulkan_CreateSurface(host::Window(), instance_, nullptr, &surface_)) {
+    auto* native_window = static_cast<ANativeWindow*>(
+        SDL_GetPointerProperty(props, SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER, nullptr));
+    if (!native_window) {
+        if (surface_failures_++ == 0) LOGE("vulkan: Android native window is unavailable");
+        return false;
+    }
+    VkAndroidSurfaceCreateInfoKHR surface_info{VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR};
+    surface_info.window = native_window;
+    VkResult surface_result = vkCreateAndroidSurfaceKHR(instance_, &surface_info, nullptr, &surface_);
+    if (surface_result != VK_SUCCESS) {
         surface_ = VK_NULL_HANDLE;
-        if (surface_failures_++ == 0) LOGE("vulkan: no surface: %s", SDL_GetError());
+        if (surface_failures_++ == 0) LOGE("vulkan: vkCreateAndroidSurfaceKHR failed (%d)", int(surface_result));
         return false;
     }
     if (surface_failures_) LOGI("vulkan: surface made after %u tries", surface_failures_ + 1);
@@ -1646,6 +1660,7 @@ bool VulkanBackend::CreateDevice() {
     ci.enabledExtensionCount = uint32_t(dev_exts_.size());
     ci.ppEnabledExtensionNames = dev_exts_.data();
     VK_CHECK(vkCreateDevice(pd_, &ci, nullptr, &dev_));
+    volkLoadDevice(dev_);
     vkGetDeviceQueue(dev_, qfam_, 0, &queue_);
     bool core13 = api_ >= VK_API_VERSION_1_3, core12 = api_ >= VK_API_VERSION_1_2;
     begin_rendering_ = reinterpret_cast<PFN_vkCmdBeginRenderingKHR>(
