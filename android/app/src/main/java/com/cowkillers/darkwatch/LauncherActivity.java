@@ -213,7 +213,7 @@ public class LauncherActivity extends Activity {
                 runOnUiThread(() -> {
                     importing = false;
                     if (result.ok) {
-                        LauncherSettings.setVulkanDriver(this, "adreno");
+                        LauncherSettings.setVulkanDriver(this, result.backend);
                         Toast.makeText(this, getString(R.string.gpu_driver_imported, result.name), Toast.LENGTH_LONG).show();
                     } else {
                         Toast.makeText(this, result.message, Toast.LENGTH_LONG).show();
@@ -313,7 +313,7 @@ public class LauncherActivity extends Activity {
             getString(R.string.opt_check_startup),
             getString(R.string.opt_check_now),
             getString(R.string.opt_vulkan_driver),
-            getString(R.string.opt_import_adreno_driver),
+            getString(R.string.opt_import_gpu_driver),
             getString(R.string.opt_reset),
         };
         dialog = new AlertDialog.Builder(this, R.style.DarkwatchDialog)
@@ -619,7 +619,7 @@ public class LauncherActivity extends Activity {
                 .setMessage(R.string.opt_vulkan_driver_notice)
                 .setSingleChoiceItems(labels, checked, (d, which) -> {
                     String selected = values[which];
-                    if ("adreno".equals(selected) && !GpuDriverManager.hasSelectedDriver(this)) {
+                    if (!"original".equals(selected) && !GpuDriverManager.hasSelectedDriver(this, selected)) {
                         d.dismiss();
                         new AlertDialog.Builder(this, R.style.DarkwatchDialog)
                                 .setTitle(R.string.opt_import_adreno_driver)
