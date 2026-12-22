@@ -72,9 +72,9 @@
     <string name="opt_vulkan_driver_original">Original do Android</string>
     <string name="opt_vulkan_driver_adreno">Adreno (experimental)</string>
     <string name="opt_vulkan_driver_mali">Mali / PanVK (experimental)</string>
-    <string name="opt_vulkan_driver_notice">AdrenoTools carrega pacotes de drivers Adreno importados pelo usuário. Importe um arquivo ZIP compatível antes de selecionar Adreno. Mali/PanVK ainda não possui carregador integrado. Feche e abra o aplicativo novamente após trocar o driver.</string>
+    <string name="opt_vulkan_driver_notice">Drivers Adreno/Turnip e Mali/PanVK podem ser importados em ZIP compatíveis. O pacote deve corresponder à GPU do aparelho. Feche e abra o aplicativo novamente após trocar o driver.</string>
     <string name="opt_vulkan_driver_saved">Preferência salva. Feche completamente e abra o aplicativo novamente para aplicar o driver.</string>
-    <string name="opt_import_adreno_driver">Importar pacote de driver Adreno (.zip)</string>
+    <string name="opt_import_gpu_driver">Importar pacote de driver GPU (.zip)</string>
     <string name="gpu_driver_imported">Pacote instalado e selecionado: %1$s. Feche e abra o aplicativo para carregar o driver.</string>
     <string name="gpu_driver_picker_title">Selecionar pacote de driver Adreno</string>
     <string name="gpu_driver_import_failed">Não foi possível importar o pacote de driver.</string>
