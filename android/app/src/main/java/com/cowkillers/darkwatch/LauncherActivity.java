@@ -622,7 +622,7 @@ public class LauncherActivity extends Activity {
                     if (!"original".equals(selected) && !GpuDriverManager.hasSelectedDriver(this, selected)) {
                         d.dismiss();
                         new AlertDialog.Builder(this, R.style.DarkwatchDialog)
-                                .setTitle(R.string.opt_import_adreno_driver)
+                                .setTitle(R.string.opt_import_gpu_driver)
                                 .setMessage("Antes de ativar AdrenoTools, importe um pacote de driver compatível.")
                                 .setPositiveButton("Importar ZIP", (ignored, action) -> startGpuDriverImport())
                                 .setNegativeButton(R.string.launcher_cancel, null)
