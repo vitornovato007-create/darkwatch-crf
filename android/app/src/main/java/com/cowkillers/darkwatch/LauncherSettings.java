@@ -50,6 +50,8 @@ final class LauncherSettings {
 
     static String vulkanDriver(Context context) {
         String value = topLevel(context, "vulkan_driver");
+        if (value != null && value.length() >= 2 && value.startsWith("\\\"") && value.endsWith("\\\""))
+            value = value.substring(1, value.length() - 1);
         if ("adreno".equals(value) || "mali".equals(value)) return value;
         return "original";
     }
@@ -72,7 +74,7 @@ final class LauncherSettings {
 
     static void setVulkanDriver(Context context, String driver) {
         if (!"adreno".equals(driver) && !"mali".equals(driver)) driver = "original";
-        setValue(context, "vulkan_driver", driver);
+        setValue(context, "vulkan_driver", "\\\"" + driver + "\\\"");
     }
 
     // back to the native side's first-run values (darkwatch.toml rewritten with
