@@ -383,8 +383,8 @@ int main(int, char**) {
     setenv("XBE_SESSION_LOG", "1", 1);
     logx::Init((app::ExeDir() / "logs").string(), app::kGame.log);
     app::Load();
-    // Resolve the requested Vulkan backend before SDL creates the Vulkan window.
-    // Custom Adreno/Mali loading remains safely disabled until the dispatch layer is integrated.
+    // Resolve the requested Vulkan backend before the renderer creates its first instance.
+    // AdrenoTools is selected only for imported packages on Qualcomm/Adreno devices.
     if (!vulkan_driver::Initialize(app::ExeDir() / "darkwatch.toml")) {
         LOGE("vulkan: could not initialize the Vulkan loader");
         return 1;
